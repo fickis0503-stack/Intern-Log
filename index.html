@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>인턴 노트</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    max-width: 720px; margin: 0 auto; padding: 24px;
+    background: #fafafa; color: #1a1a1a;
+  }
+  h1 { font-size: 20px; font-weight: 600; }
+  #status { font-size: 13px; color: #888; height: 18px; }
+  textarea {
+    width: 100%; min-height: 60vh; padding: 16px;
+    font-size: 15px; line-height: 1.6; border: 1px solid #ddd;
+    border-radius: 8px; resize: vertical; background: #fff;
+  }
+  textarea:focus { outline: none; border-color: #888; }
+</style>
+</head>
+<body>
+  <h1>인턴 노트</h1>
+  <div id="status">불러오는 중…</div>
+  <textarea id="note" placeholder="여기에 입력하면 자동 저장됩니다."></textarea>
+
+<script type="module">
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const SUPABASE_URL = "https://ewgmtccwxonljitmsplh.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_YJl0J6Hj4FjuTAmhm-tm1w_e7lelui-";
+
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const note = document.getElementById("note");
+const status = document.getElementById("status");
+
+// 1) 처음 로드: 저장된 내용 불러오기
+async function load() {
+  const { data, error } = await supabase
+    .from("notes").select("content").eq("id", 1).single();
+  if (error) { status.textContent = "불러오기 실패: " + error.message; return; }
+  note.value = data.content ?? "";
+  status.textContent = "동기화됨";
+}
+
+// 2) 입력 시 자동 저장 (디바운스)
+let timer;
+note.addEventListener("input", () => {
+  status.textContent = "저장 중…";
+  clearTimeout(timer);
+  timer = setTimeout(save, 600);
+});
+
+async function save() {
+  const { error } = await supabase
+    .from("notes").update({ content: note.value, updated_at: new Date() }).eq("id", 1);
+  status.textContent = error ? "저장 실패: " + error.message : "동기화됨";
+}
+
+// 3) 실시간 연동: 다른 기기에서 바뀌면 즉시 반영
+supabase.channel("notes-sync")
+  .on("postgres_changes",
+    { event: "UPDATE", schema: "public", table: "notes", filter: "id=eq.1" },
+    (payload) => {
+      // 내가 입력 중이 아닐 때만 덮어쓰기
+      if (document.activeElement !== note) {
+        note.value = payload.new.content ?? "";
+        status.textContent = "다른 기기에서 업데이트됨";
+      }
+    })
+  .subscribe();
+
+load();
+</script>
+</body>
+</html>
